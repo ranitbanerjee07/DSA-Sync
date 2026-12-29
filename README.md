@@ -2,106 +2,89 @@
 
 > Automatically detect accepted DSA submissions from **LeetCode**, **Codeforces**, and **GeeksforGeeks**, extract the exact submitted source code, organize it by DSA topic, generate documentation, and sync it to your GitHub repository — directly from a Manifest V3 Chrome Extension.
 
-> **Current Status:** Documentation phase complete (architecture approved). **No extension source code has been implemented yet.** See [PROJECT_STATUS.md](file:///d:/DSA-AutoSync/PROJECT_STATUS.md) for live progress.
+> **Current Status:** Phases 0–6 implemented, built, and unit-tested (**65/65 unit tests passing**). Live browser testing against real platform accounts and a real GitHub test repository is pending. Next phase: **Automatic Sync Pipeline** (`README.md` + `metadata.json` generation, SHA-256 deduplication, retry queue, sync history, and notifications). See [PROJECT_STATUS.md](file:///d:/DSA-AutoSync/PROJECT_STATUS.md) for the full checkpoint.
 
 ---
 
-## Goals
+## Implemented Features
 
-- Eliminate manual copy-pasting of accepted DSA solutions into GitHub.
-- Capture the **exact submitted source code** (no editor virtualization truncation).
-- Maintain a clean, topic-organized repository with per-problem `README.md` and `metadata.json`.
-- Operate entirely client-side inside Chrome with **no backend server**, **no hardcoded secrets**, and strict MV3 security boundaries.
+- **MV3 Extension Shell:** React 19 · TypeScript 5.7 · Vite 6 · Tailwind CSS 3 · Vitest 2
+- **Multi-Platform Architecture:** Shared `PlatformAdapter` contract, normalized `Submission` model, `AdapterRegistry`, and platform-independent `SubmissionSyncPort`
+- **LeetCode Adapter (`src/adapters/leetcode/`):** Passive `MAIN`-world `fetch` bridge (`leetcode-bridge.js`), GraphQL `questionData` & `submissionDetails` client, Run Code exclusion, 2-tier exact source retrieval, duplicate suppression, and honest error/auth handling *(unit-tested; live test pending)*
+- **Codeforces Adapter (`src/adapters/codeforces/`):** Official `user.status` & `contest.standings` API clients (rate-limit throttled), Gym & contest support, Cloudflare detection, and 3-tier exact source retrieval (`#program-source-text` + submit-form snapshot) *(unit-tested; live test pending)*
+- **GeeksforGeeks Adapter (`src/adapters/geeksforgeeks/`):** Passive `MAIN`-world `fetch` + `XHR` bridge (`gfg-bridge.js`), Compile & Run exclusion, delayed-verdict handling, `practiceapi` / `__NEXT_DATA__` metadata parsing, and 2-tier exact source retrieval *(unit-tested; live DevTools check pending)*
+- **Secure GitHub Integration (`src/github/`):** Zero-backend **Fine-Grained PAT** auth stored strictly in `chrome.storage.local`, background-only token access, value/key redaction in logger, repository/branch/push validation, empty-repo handling, file creation/update via Contents API (UTF-8 safe Base64), and Disconnect *(unit-tested; live GitHub test pending)*
+- **UI:** Dark developer-tool **Popup** (`src/popup/`) and **Settings** page (`src/options/`) with GitHub Auth, Repo picker/validator, Sync preferences, Topic organization + live path preview, and sanitized Runtime Logs viewer
+- **Manual Sync:** Wired to push captured syncable Accepted submissions through `GitHubSyncEngine`
 
-## Planned Features
+## Not Yet Implemented (Next Phase)
 
-- Multi-platform problem detection (**LeetCode**, **Codeforces**, **GeeksforGeeks**)
-- Accepted submission detection (ignores Run Code / Compile & Run)
-- Exact submitted code extraction with source provenance tracking
-- Programming language & file extension detection
-- Problem metadata & topic tag extraction
-- Deterministic topic-based folder organization (optional platform-first layout)
-- Secure GitHub authentication (Fine-Grained PAT; optional OAuth Device Flow)
-- Automatic atomic GitHub synchronization via GitHub REST / Git Data API
-- `README.md` and `metadata.json` generation per problem
-- Duplicate detection (submission ID + SHA-256 content hash)
-- Manual sync trigger & persistent retry queue
-- Local sync history & error logs
-- Popup UI, full Settings page, Chrome notifications, and structured error handling
+- Automatic upload trigger immediately upon Accepted verdict (currently manual trigger only)
+- Per-problem `README.md` and `metadata.json` generators
+- SHA-256 content-hash deduplication & persistent retry queue
+- Sync history UI & Chrome notifications
+- Atomic multi-file Git Data API commits
 
 ### Out of Scope
 - AI problem analysis or AI-generated approaches
 - DSA analytics dashboards
 - Separate web application or backend (no Supabase)
-- Additional coding platforms beyond the three listed above
+- Additional coding platforms beyond LeetCode, Codeforces, and GeeksforGeeks
 
-## Tech Stack
+## Build, Test & Load in Chrome
 
-- **Platform:** Chrome Extension (Manifest V3)
-- **UI:** React · TypeScript · Tailwind CSS
-- **Build & Test:** Vite · Vitest
-- **APIs:** Chrome Extension APIs · GitHub REST / Git Data API
-
-## Architecture Summary
-
-DSA Sync separates responsibilities across three layers:
-
-1. **Platform Adapters (`src/adapters/*`)** — Isolated LeetCode, Codeforces, and GeeksforGeeks adapters implementing a shared `PlatformAdapter` interface and returning a `NormalizedSubmission` object. Never touch GitHub credentials.
-2. **Background Service Worker (`src/background/*`, `src/core/*`, `src/github/*`)** — Platform-independent orchestrator handling deduplication, topic organization, doc generation, persistent queue/retries, GitHub API commits, storage, and notifications.
-3. **Extension UI (`src/popup/*`, `src/options/*`)** — Popup quick controls and full Settings/History interface.
-
-Default GitHub repository layout produced by the extension:
-
-```text
-<repo-root>/
-├── Arrays/
-│   ├── leetcode-0001-two-sum/
-│   │   ├── solution.cpp
-│   │   ├── README.md
-│   │   └── metadata.json
-│   └── geeksforgeeks-kadanes-algorithm/
-│       ├── solution.java
-│       ├── README.md
-│       └── metadata.json
-└── Dynamic-Programming/
-    └── codeforces-1899C-yarik-and-array/
-        ├── solution.cpp
-        ├── README.md
-        └── metadata.json
+```bash
+npm install
+npm run build     # tsc --noEmit + app + content.js + leetcode-bridge.js + gfg-bridge.js
+npm test          # Vitest unit test suite
 ```
 
-## Platform Support Overview
-
-| Platform | Accepted Detection | Exact Code Source |
-| :--- | :--- | :--- |
-| **LeetCode** (`leetcode.com`) | `MAIN`-world `fetch` observer on `/submit/` + `/check/` | GraphQL `submissionDetails` + intercepted submit body backup |
-| **Codeforces** (`codeforces.com`) | Official `user.status` API + submit-triggered polling | Live-tab submission HTML `<pre id="program-source-text">` → submit snapshot fallback → manual prompt |
-| **GeeksforGeeks** (`www.geeksforgeeks.org`) | `MAIN`-world `fetch`/`XHR` observer on `practiceapi` | Intercepted submit POST payload (live DevTools verification planned in Phase 5) |
+To load in Chrome:
+1. Open `chrome://extensions/` and enable **Developer mode**.
+2. Click **Load unpacked** and select **`d:\DSA-AutoSync\dist`**.
+3. Open **DSA Sync → Settings** to authorize a single-repo Fine-Grained GitHub PAT (`Contents: Read and write`).
 
 ## Security Principles
 
 - GitHub tokens are **never** hardcoded, logged, or stored in `chrome.storage.sync`.
 - Tokens live strictly in `chrome.storage.local` and are read exclusively by the background service worker.
-- Recommended auth uses a **Fine-Grained PAT** restricted to a single repository with `Contents: Read and write`.
+- Only minimal MV3 permissions are requested: `storage`, `activeTab`, and `host_permissions: ["https://api.github.com/*"]`.
 - We never attempt to bypass platform CAPTCHAs or Cloudflare challenges.
 
 ## Documentation Index
 
 | Document | Purpose |
 | :--- | :--- |
-| [ARCHITECTURE.md](file:///d:/DSA-AutoSync/ARCHITECTURE.md) | Detailed system architecture, planned folder tree, shared adapter contract, platform feasibility matrix, auth/security model, and risk register |
-| [PROJECT_PLAN.md](file:///d:/DSA-AutoSync/PROJECT_PLAN.md) | Project goals, scope breakdown, phased development roadmap (Phases 0–7), exit criteria, and testing strategy |
-| [PROJECT_STATUS.md](file:///d:/DSA-AutoSync/PROJECT_STATUS.md) | Live phase tracker, completed work, verified features, and open items |
-| [README.md](file:///d:/DSA-AutoSync/README.md) | Project overview and navigation hub (this file) |
+| [ARCHITECTURE.md](file:///d:/DSA-AutoSync/ARCHITECTURE.md) | Detailed system architecture, adapter contract, platform feasibility matrix, auth/security model, and risk register |
+| [PROJECT_PLAN.md](file:///d:/DSA-AutoSync/PROJECT_PLAN.md) | Project goals, scope breakdown, phased roadmap, exit criteria, and testing strategy |
+| [PROJECT_STATUS.md](file:///d:/DSA-AutoSync/PROJECT_STATUS.md) | Current checkpoint, verified builds/tests, incomplete features, and exact next step |
+| [README.md](file:///d:/DSA-AutoSync/README.md) | Project overview, current features, and setup instructions (this file) |
 
-## Current Repository Structure
+## Repository Structure
 
 ```text
 DSA-AutoSync/
+├── public/
+│   ├── manifest.json            # MV3 manifest (storage, activeTab, api.github.com)
+│   └── icons/                   # 16, 32, 48, 128 px PNG icons
+├── src/
+│   ├── adapters/                # base/, leetcode/, codeforces/, geeksforgeeks/
+│   ├── background/              # Service worker & typed message router
+│   ├── components/              # Shared dark-theme UI primitives
+│   ├── config/                  # Constants & canonical language mapping
+│   ├── content/                 # Content script entry point (adapter registry runner)
+│   ├── github/                  # Auth store, REST client, repo/file services, syncEngine
+│   ├── messaging/               # Typed messaging client & runtime validation
+│   ├── options/                 # Settings & Runtime Logs page
+│   ├── popup/                   # Popup status & Manual Sync UI
+│   ├── storage/                 # chrome.storage.local wrappers
+│   ├── styles/                  # Tailwind CSS entry
+│   ├── sync/                    # Platform-independent SubmissionSyncPort contract
+│   ├── types/                   # Shared TypeScript interfaces
+│   └── utils/                   # Error normalization, redacting logger, URL detector
+├── tests/                       # 10 Vitest unit test suites (65 tests)
 ├── ARCHITECTURE.md
 ├── PROJECT_PLAN.md
 ├── PROJECT_STATUS.md
 └── README.md
 ```
-
-*Build, installation, and usage instructions will be added to this README once Phase 1 (Project Scaffold) and Phase 7 (Release Readiness) are implemented and verified.*
